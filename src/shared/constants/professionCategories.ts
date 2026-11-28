@@ -73,8 +73,9 @@ const GROUPS: { group: string; schemaType: string; rows: Row[] }[] = [
             [
                 'medicina-alternativa',
                 'Acupuntura y medicina alternativa',
-                ['acupunturista', 'homeopata', 'naturista', 'acupuntura'],
+                ['acupunturista', 'naturista', 'acupuntura'],
             ],
+            ['homeopatia', 'Homeopatía', ['homeopata', 'medico homeopata', 'medicina homeopatica'], 'MedicalBusiness'],
         ],
     },
     {
