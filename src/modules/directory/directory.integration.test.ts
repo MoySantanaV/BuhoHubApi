@@ -516,6 +516,77 @@ describe('directorio público', () => {
         });
     });
 
+    describe('búsqueda por texto', () => {
+        let slug: string;
+
+        before(async () => {
+            const account = await readyAccount('busqueda@empresa.mx', {
+                name: 'Leonardo Pizano',
+                businessName: 'Consultorio Homeopático Pizano',
+                category: 'homeopatia',
+                city: 'Zapopan',
+                neighborhood: 'Chapalita',
+            });
+            await m.Product.create({
+                userId: account.id,
+                businessId: account.id,
+                name: 'Consulta de acupuntura',
+                price: 500,
+            });
+            const on = await call('PUT', '/v1/users/directory', {
+                token: account.token,
+                body: { listed: true, consent: true },
+            });
+            slug = on.body.slug;
+        });
+
+        const found = async (q: string) => {
+            const res = await call('GET', `/v1/public/professionals?q=${encodeURIComponent(q)}`);
+            assert.equal(res.status, 200, JSON.stringify(res.body));
+            return res.body.items.some((item: Json) => item.slug === slug);
+        };
+
+        it('encuentra por nombre de la persona y del negocio, sin importar mayúsculas ni acentos', async () => {
+            assert.ok(await found('leonardo'));
+            assert.ok(await found('LEONARDO PIZANO'));
+            assert.ok(await found('homeopatico'));
+        });
+
+        it('encuentra por categoría o sinónimo, ciudad, colonia y servicio', async () => {
+            assert.ok(await found('homeópata'));
+            assert.ok(await found('homeopata en zapopan'));
+            assert.ok(await found('chapalita'));
+            assert.ok(await found('acupuntura'));
+        });
+
+        it('todas las palabras tienen que coincidir', async () => {
+            assert.ok(!(await found('leonardo plomero')));
+            assert.ok(!(await found('zzzz')));
+        });
+
+        it('combina el texto con la ciudad y responde las palabras que buscó', async () => {
+            const res = await call('GET', '/v1/public/professionals?q=leonardo&city=guadalajara');
+            assert.ok(!res.body.items.some((item: Json) => item.slug === slug));
+            const same = await call('GET', '/v1/public/professionals?q=Leonardo%20de%20la&city=zapopan');
+            assert.deepEqual(same.body.words, ['leonardo']);
+            assert.ok(same.body.items.some((item: Json) => item.slug === slug));
+        });
+
+        it('los caracteres de regex se toman como texto y un texto muy largo se rechaza', async () => {
+            const regex = await call('GET', `/v1/public/professionals?q=${encodeURIComponent('.*')}`);
+            // Sin letras no queda nada que buscar: se comporta como la lista sin texto
+            assert.equal(regex.status, 200);
+            assert.deepEqual(regex.body.words, []);
+            const symbols = await call('GET', `/v1/public/professionals?q=${encodeURIComponent('leo.*')}`);
+            assert.deepEqual(symbols.body.words, ['leo']);
+            const operator = await call('GET', '/v1/public/professionals?q[$ne]=x');
+            assert.equal(operator.status, 200);
+            assert.deepEqual(operator.body.words, []);
+            const long = await call('GET', `/v1/public/professionals?q=${'a'.repeat(61)}`);
+            assert.equal(long.status, 400);
+        });
+    });
+
     it('borrar la cuenta elimina el perfil público', async () => {
         const account = await readyAccount('adios@empresa.mx', { businessName: 'Adiós Pronto' });
         const on = await call('PUT', '/v1/users/directory', {
