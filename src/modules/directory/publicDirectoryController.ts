@@ -7,6 +7,7 @@ import Product from '../products/productModel.js';
 import UserSchedule from '../schedules/scheduleModel.js';
 import User from '../user/userAuthModel.js';
 import { checkPublishable } from './directoryService.js';
+import { MAX_QUERY_LENGTH, SEARCH_FIELDS, accentInsensitive, categoriesFor, searchWords } from './directorySearch.js';
 
 const MAX_LIMIT = 20;
 const MAX_SERVICES = 50;
@@ -115,7 +116,35 @@ export const getProfessional = async (req: Req, res: Res): Promise<void> => {
     }
 };
 
-/** Lista paginada de profesionales publicados, filtrable por categoría y ciudad */
+/**
+ * Cada palabra tiene que aparecer en algún dato público del perfil, en su categoría (o sinónimos) o en el
+ * nombre de uno de sus servicios. Los servicios se buscan solo entre perfiles publicados.
+ */
+const textConditions = async (words: string[]) => {
+    const listedIds = await User.find({ 'publicListing.listed': true }).distinct('_id');
+    const conditions = await Promise.all(
+        words.map(async (word) => {
+            const pattern = accentInsensitive(word);
+            const categories = categoriesFor(word);
+            const withService = await Product.distinct('userId', { userId: { $in: listedIds }, name: pattern });
+            return {
+                $or: [
+                    ...SEARCH_FIELDS.map((field) => ({ [field]: pattern })),
+                    ...(categories.length > 0
+                        ? [
+                              { 'businessProfile.category': { $in: categories } },
+                              { 'businessProfile.extraCategories': { $in: categories } },
+                          ]
+                        : []),
+                    ...(withService.length > 0 ? [{ _id: { $in: withService } }] : []),
+                ],
+            };
+        })
+    );
+    return { $and: conditions };
+};
+
+/** Lista paginada de profesionales publicados, filtrable por categoría, ciudad y texto (`q`) */
 export const listProfessionals = async (req: Req, res: Res): Promise<void> => {
     try {
         noStore(res);
@@ -123,8 +152,10 @@ export const listProfessionals = async (req: Req, res: Res): Promise<void> => {
         const city = text(req.query.city);
         const cursor = text(req.query.cursor);
         const requestedLimit = Number.parseInt(text(req.query.limit), 10);
+        const query = text(req.query.q);
 
         if (
+            query.length > MAX_QUERY_LENGTH ||
             (category && !SLUG.test(category)) ||
             (city && !SLUG.test(city)) ||
             (cursor && !Types.ObjectId.isValid(cursor))
@@ -135,8 +166,11 @@ export const listProfessionals = async (req: Req, res: Res): Promise<void> => {
         if (!(await underLimit(res))) return;
 
         const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), MAX_LIMIT) : MAX_LIMIT;
+        const words = searchWords(query);
+        const textFilter = words.length > 0 ? await textConditions(words) : {};
         const users = await User.find({
             'publicListing.listed': true,
+            ...textFilter,
             ...(category ? { 'businessProfile.category': category } : {}),
             ...(city ? { 'businessProfile.citySlug': city } : {}),
             ...(cursor ? { _id: { $gt: new Types.ObjectId(cursor) } } : {}),
@@ -150,6 +184,8 @@ export const listProfessionals = async (req: Req, res: Res): Promise<void> => {
         res.json({
             items: page.filter((user) => checkPublishable(user).publishable).map(toSummary),
             nextCursor: users.length > limit ? String(page[page.length - 1]._id) : null,
+            // Las palabras que sí se buscaron: la landing sabe así que esta versión de la API entiende `q`
+            words,
         });
     } catch (error) {
         console.error('Error al listar el directorio:', error);
