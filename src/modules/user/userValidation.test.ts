@@ -249,3 +249,53 @@ describe('descripción del negocio', () => {
         assert.deepEqual(fields('Otro texto corto', existing), ['about']);
     });
 });
+
+describe('sitio web y redes sociales', () => {
+    const parse = (extra: Record<string, unknown>, existing?: Record<string, string>) =>
+        parseBusinessProfile({ ...valid, ...extra }, 'a@x.com', existing as never);
+
+    it('el sitio web no puede ser una red social', () => {
+        for (const website of [
+            'https://facebook.com/mi.negocio',
+            'https://www.instagram.com/mi.negocio',
+            'https://linkedin.com/in/alguien',
+            'https://wa.me/5512345678',
+            'instagram.com/mi.negocio',
+        ]) {
+            const result = parse({ website });
+            assert.deepEqual(
+                result.errors?.map((e) => e.field),
+                ['website'],
+                website
+            );
+            assert.match(result.errors?.[0].message ?? '', /Facebook, Instagram o LinkedIn/);
+        }
+        assert.equal(parse({ website: 'https://www.tunegocio.com' }).errors, undefined);
+    });
+
+    it('cada red acepta solo su propio enlace y lo guarda limpio', () => {
+        const ok = parse({
+            facebook: 'facebook.com/mi.negocio',
+            instagram: 'https://www.instagram.com/mi.negocio',
+            linkedin: 'https://linkedin.com/in/alguien',
+        });
+        assert.equal(ok.errors, undefined);
+        assert.equal(ok.value?.facebook, 'https://facebook.com/mi.negocio');
+        assert.equal(ok.value?.instagram, 'https://www.instagram.com/mi.negocio');
+        assert.equal(ok.value?.linkedin, 'https://linkedin.com/in/alguien');
+
+        const bad = parse({
+            facebook: 'https://instagram.com/mi.negocio',
+            instagram: 'https://facebook.com/mi.negocio',
+            linkedin: 'https://tunegocio.com',
+        });
+        assert.deepEqual(bad.errors?.map((e) => e.field).sort(), ['facebook', 'instagram', 'linkedin']);
+    });
+
+    it('las redes son opcionales; una versión vieja que no las manda no las borra, y vacío las quita', () => {
+        const existing = { facebook: 'https://facebook.com/mi.negocio' };
+        assert.equal(parse({}).value?.facebook, '');
+        assert.equal(parse({}, existing).value?.facebook, 'https://facebook.com/mi.negocio');
+        assert.equal(parse({ facebook: '' }, existing).value?.facebook, '');
+    });
+});

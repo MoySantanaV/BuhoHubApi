@@ -15,6 +15,10 @@ export interface IBusinessProfile {
     about?: string;
     avatar?: string;
     website?: string;
+    // Redes del negocio (opcionales, enlaces validados contra su red)
+    facebook?: string;
+    instagram?: string;
+    linkedin?: string;
     experience?: string;
     certifications?: string;
     // El usuario no tiene sitio web y quiere que lo contactemos para cotizarle uno
@@ -134,6 +138,9 @@ const UserSchema = new Schema<IUser>(
             about: String,
             avatar: String,
             website: String,
+            facebook: String,
+            instagram: String,
+            linkedin: String,
             experience: String,
             certifications: String,
             wantsWebsite: Boolean,

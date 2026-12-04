@@ -9,6 +9,7 @@ import User from '../user/userAuthModel.js';
 import { checkPublishable } from './directoryService.js';
 import { MAX_QUERY_LENGTH, SEARCH_FIELDS, accentInsensitive, categoriesFor, searchWords } from './directorySearch.js';
 import { ABOUT_MIN } from '../user/userValidation.js';
+import { SOCIAL_NETWORKS, isSocialUrl, parseSocialUrl } from '../../shared/utils/socialLinks.js';
 
 const MAX_LIMIT = 20;
 const MAX_SERVICES = 50;
@@ -99,7 +100,14 @@ export const getProfessional = async (req: Req, res: Res): Promise<void> => {
             schemaType: category?.schemaType ?? 'LocalBusiness',
             about: profile.about ?? '',
             phone: profile.phone ?? '',
-            website: profile.website || null,
+            // Aunque haya datos viejos, aquí solo sale un sitio propio y redes que sean de verdad de su red
+            website: profile.website && !isSocialUrl(profile.website) ? profile.website : null,
+            ...Object.fromEntries(
+                SOCIAL_NETWORKS.map((network) => [
+                    network,
+                    (profile[network] && parseSocialUrl(network, profile[network])) || null,
+                ])
+            ),
             experience: profile.experience || null,
             certifications: profile.certifications || null,
             serviceArea: mode === 'local' ? null : (profile.serviceArea ?? null),

@@ -7,6 +7,7 @@ import {
 } from '../../shared/constants/professionCategories.js';
 import { normalizePhone } from '../../shared/utils/identity.js';
 import { citySlug } from '../../shared/utils/slug.js';
+import { SOCIAL_LABEL, SOCIAL_NETWORKS, isSocialUrl, parseSocialUrl } from '../../shared/utils/socialLinks.js';
 import { capitalizeFirst } from '../../shared/utils/text.js';
 import type { IBusinessProfile } from './userAuthModel.js';
 
@@ -200,10 +201,31 @@ export const parseBusinessProfile = (body: unknown, accountEmail: string, existi
     }
 
     const website = text(input.website);
-    if (website && (website.length > 200 || !isHttpUrl(website))) {
+    if (website && isSocialUrl(website)) {
+        errors.push({
+            field: 'website',
+            message: 'Aquí va tu sitio web propio. Para Facebook, Instagram o LinkedIn usa los campos de abajo',
+        });
+    } else if (website && (website.length > 200 || !isHttpUrl(website))) {
         errors.push({ field: 'website', message: 'Escribe un sitio web válido (https://…)' });
     } else {
         value.website = website;
+    }
+
+    // Redes: opcionales y cada una tiene que ser de su red. Si el cuerpo no la trae (versión vieja de la app) se conserva.
+    for (const network of SOCIAL_NETWORKS) {
+        const raw = input[network] !== undefined ? text(input[network]) : (existing?.[network] ?? '');
+        if (!raw) {
+            value[network] = '';
+            continue;
+        }
+        const link = parseSocialUrl(network, raw);
+        if (link) value[network] = link;
+        else
+            errors.push({
+                field: network,
+                message: `Escribe el enlace de tu perfil de ${SOCIAL_LABEL[network]} (${SOCIAL_LABEL[network].toLowerCase()}.com/…)`,
+            });
     }
     value.wantsWebsite = !website && input.wantsWebsite === true;
 
