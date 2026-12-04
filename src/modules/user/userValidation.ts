@@ -29,6 +29,10 @@ const SERVICE_MODES: ServiceMode[] = ['local', 'domicilio', 'ambos'];
 
 type Rule = { field: keyof IBusinessProfile; label: string; max: number };
 
+// La descripción es lo que ve el cliente en la página pública: ni una línea suelta ni una novela
+export const ABOUT_MIN = 100;
+export const ABOUT_MAX = 1000;
+
 // Obligatorios sin importar cómo atienda
 const ALWAYS_REQUIRED: Rule[] = [
     { field: 'name', label: 'Tu nombre', max: 100 },
@@ -36,7 +40,7 @@ const ALWAYS_REQUIRED: Rule[] = [
     { field: 'phone', label: 'El teléfono', max: 20 },
     { field: 'city', label: 'La ciudad', max: 100 },
     { field: 'state', label: 'El estado', max: 100 },
-    { field: 'about', label: 'La descripción del negocio', max: 1000 },
+    { field: 'about', label: 'La descripción del negocio', max: ABOUT_MAX },
 ];
 
 // Solo si tiene local (local o ambos)
@@ -99,6 +103,9 @@ export const parseBusinessProfile = (body: unknown, accountEmail: string, existi
         const raw = text(input[field]);
         if (!raw) errors.push({ field, message: `${label} es obligatorio` });
         else if (raw.length > max) errors.push({ field, message: `${label} es demasiado largo` });
+        // El mínimo aplica a lo que se escribe ahora: una descripción corta que ya estaba guardada no bloquea otros cambios
+        else if (field === 'about' && raw.length < ABOUT_MIN && raw !== (existing?.about ?? '').trim())
+            errors.push({ field, message: `La descripción debe tener al menos ${ABOUT_MIN} caracteres` });
         // Ciudad y estado se publican: se guardan con la primera letra en mayúscula
         else set[field] = field === 'city' || field === 'state' ? capitalizeFirst(raw) : raw;
     }

@@ -8,11 +8,12 @@ import UserSchedule from '../schedules/scheduleModel.js';
 import User from '../user/userAuthModel.js';
 import { checkPublishable } from './directoryService.js';
 import { MAX_QUERY_LENGTH, SEARCH_FIELDS, accentInsensitive, categoriesFor, searchWords } from './directorySearch.js';
+import { ABOUT_MIN } from '../user/userValidation.js';
 
 const MAX_LIMIT = 20;
 const MAX_SERVICES = 50;
 // Una descripción más corta se considera "delgada": la página existe pero Google no debe indexarla
-const MIN_INDEXABLE_ABOUT = 80;
+const MIN_INDEXABLE_ABOUT = ABOUT_MIN;
 // Tope global (no por IP: la landing llega desde las IP de Vercel) para frenar un ciclo desbocado
 const MAX_REQUESTS_PER_MINUTE = 600;
 const SLUG = /^[a-z0-9-]{1,80}$/;

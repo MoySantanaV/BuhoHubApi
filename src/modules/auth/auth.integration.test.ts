@@ -21,7 +21,7 @@ const PROFILE = {
     city: 'CDMX',
     state: 'CDMX',
     postalCode: '06600',
-    about: 'Consultorio',
+    about: 'Consultorio dental con atención personalizada para toda la familia, tratamientos modernos y un trato cercano en cada visita.',
 };
 
 describe('cuentas: Google y perfil', () => {

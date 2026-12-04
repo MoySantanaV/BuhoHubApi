@@ -8,7 +8,7 @@ const complete = {
     phone: '5512345678',
     city: 'Guadalajara',
     state: 'Jalisco',
-    about: 'Consultorio dental',
+    about: 'Consultorio dental con atención personalizada para toda la familia, tratamientos modernos y un trato cercano en cada visita.',
     category: 'odontologia',
     serviceMode: 'local' as const,
     address: 'Calle 1',

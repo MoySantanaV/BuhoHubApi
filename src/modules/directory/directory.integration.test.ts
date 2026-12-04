@@ -21,7 +21,7 @@ const PROFILE = {
     city: 'Guadalajara',
     state: 'Jalisco',
     postalCode: '44100',
-    about: 'Consultorio dental con atención personalizada.',
+    about: 'Consultorio dental con atención personalizada para toda la familia, tratamientos modernos y un trato cercano en cada visita.',
     placeId: 'ChIJabcdefghij',
     latitude: 20.67,
     longitude: -103.35,
@@ -367,10 +367,9 @@ describe('directorio público', () => {
                 'Consultorio dental con más de diez años de experiencia, atención personalizada y tratamientos para toda la familia.';
             const long = await readyAccount('sitemap-largo@empresa.mx', { businessName: 'Sitemap Largo', about });
             await call('PUT', '/v1/users/directory', { token: long.token, body: { listed: true, consent: true } });
-            const short = await readyAccount('sitemap-corto@empresa.mx', {
-                businessName: 'Sitemap Corto',
-                about: 'Corto.',
-            });
+            const short = await readyAccount('sitemap-corto@empresa.mx', { businessName: 'Sitemap Corto' });
+            // Una descripción corta solo puede venir de antes del mínimo: se deja guardada tal cual
+            await m.User.updateOne({ _id: short.id }, { $set: { 'businessProfile.about': 'Corto.' } });
             await call('PUT', '/v1/users/directory', { token: short.token, body: { listed: true, consent: true } });
 
             const res = await call('GET', '/v1/public/directory/sitemap?page=0');
@@ -424,7 +423,7 @@ describe('directorio público', () => {
                     ...PROFILE,
                     businessName: 'Conserva Listado',
                     phone: '5599990002',
-                    about: 'Texto nuevo del negocio.',
+                    about: 'Texto nuevo del negocio con suficiente detalle para que los clientes sepan qué servicios ofrece, cómo trabaja y por qué elegirlo.',
                 },
             });
             const state = await call('GET', '/v1/users/directory', { token: account.token });

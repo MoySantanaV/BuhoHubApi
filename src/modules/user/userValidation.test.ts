@@ -12,7 +12,7 @@ const valid = {
     city: 'CDMX',
     state: 'CDMX',
     postalCode: '06600',
-    about: 'Consultorio',
+    about: 'Consultorio dental con atención personalizada para toda la familia, tratamientos modernos y un trato cercano en cada visita.',
 };
 
 describe('parseBusinessProfile', () => {
@@ -225,5 +225,27 @@ describe('zona donde atiendes', () => {
         assert.equal(result.value?.city, 'Guadalajara');
         assert.equal(result.value?.state, 'Jalisco');
         assert.equal(result.value?.citySlug, 'guadalajara');
+    });
+});
+
+describe('descripción del negocio', () => {
+    const fields = (about: string, existing?: { about?: string }) =>
+        parseBusinessProfile({ ...valid, about }, 'a@x.com', existing as never).errors?.map((e) => e.field);
+
+    it('pide al menos 100 caracteres y como máximo 1000', () => {
+        assert.deepEqual(fields('a'.repeat(99)), ['about']);
+        assert.equal(fields('a'.repeat(100)), undefined);
+        assert.equal(fields('a'.repeat(1000)), undefined);
+        assert.deepEqual(fields('a'.repeat(1001)), ['about']);
+    });
+
+    it('cuenta sin los espacios de los extremos', () => {
+        assert.deepEqual(fields(`  ${'a'.repeat(98)}  `), ['about']);
+    });
+
+    it('una descripción corta que ya estaba guardada no bloquea otros cambios, pero una nueva sí', () => {
+        const existing = { about: 'Texto corto de antes' };
+        assert.equal(fields('Texto corto de antes', existing), undefined);
+        assert.deepEqual(fields('Otro texto corto', existing), ['about']);
     });
 });
