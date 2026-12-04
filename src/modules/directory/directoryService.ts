@@ -3,7 +3,7 @@ import { findCategory } from '../../shared/constants/professionCategories.js';
 import type { IBusinessProfile, IUser } from '../user/userAuthModel.js';
 
 /** Versión del texto de consentimiento que acepta la persona; si cambia el texto, se sube. */
-export const CONSENT_VERSION = '2026-11-15';
+export const CONSENT_VERSION = '2026-11-27';
 
 export interface Publishability {
     publishable: boolean;

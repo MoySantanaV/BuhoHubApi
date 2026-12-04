@@ -8,11 +8,13 @@ import UserSchedule from '../schedules/scheduleModel.js';
 import User from '../user/userAuthModel.js';
 import { checkPublishable } from './directoryService.js';
 import { MAX_QUERY_LENGTH, SEARCH_FIELDS, accentInsensitive, categoriesFor, searchWords } from './directorySearch.js';
+import { ABOUT_MIN } from '../user/userValidation.js';
+import { SOCIAL_NETWORKS, isSocialUrl, parseSocialUrl } from '../../shared/utils/socialLinks.js';
 
 const MAX_LIMIT = 20;
 const MAX_SERVICES = 50;
 // Una descripción más corta se considera "delgada": la página existe pero Google no debe indexarla
-const MIN_INDEXABLE_ABOUT = 80;
+const MIN_INDEXABLE_ABOUT = ABOUT_MIN;
 // Tope global (no por IP: la landing llega desde las IP de Vercel) para frenar un ciclo desbocado
 const MAX_REQUESTS_PER_MINUTE = 600;
 const SLUG = /^[a-z0-9-]{1,80}$/;
@@ -41,6 +43,11 @@ const toSummary = (user: PublicUser) => {
         businessName: profile.businessName ?? '',
         name: profile.name ?? '',
         category: category ? { id: category.id, label: category.label } : null,
+        // Profesiones adicionales que sí existen en la lista (un id viejo o inventado no sale)
+        extraCategories: (profile.extraCategories ?? []).flatMap((id) => {
+            const extra = findCategory(id);
+            return extra && extra.id !== category?.id ? [{ id: extra.id, label: extra.label }] : [];
+        }),
         customCategory: profile.category === 'otro' ? (profile.customCategory ?? '') : '',
         specialty: profile.profession ?? '',
         city: profile.city ?? '',
@@ -93,7 +100,14 @@ export const getProfessional = async (req: Req, res: Res): Promise<void> => {
             schemaType: category?.schemaType ?? 'LocalBusiness',
             about: profile.about ?? '',
             phone: profile.phone ?? '',
-            website: profile.website || null,
+            // Aunque haya datos viejos, aquí solo sale un sitio propio y redes que sean de verdad de su red
+            website: profile.website && !isSocialUrl(profile.website) ? profile.website : null,
+            ...Object.fromEntries(
+                SOCIAL_NETWORKS.map((network) => [
+                    network,
+                    (profile[network] && parseSocialUrl(network, profile[network])) || null,
+                ])
+            ),
             experience: profile.experience || null,
             certifications: profile.certifications || null,
             serviceArea: mode === 'local' ? null : (profile.serviceArea ?? null),
@@ -171,7 +185,10 @@ export const listProfessionals = async (req: Req, res: Res): Promise<void> => {
         const users = await User.find({
             'publicListing.listed': true,
             ...textFilter,
-            ...(category ? { 'businessProfile.category': category } : {}),
+            // Sale en la lista de su profesión principal y en las de las adicionales
+            ...(category
+                ? { $or: [{ 'businessProfile.category': category }, { 'businessProfile.extraCategories': category }] }
+                : {}),
             ...(city ? { 'businessProfile.citySlug': city } : {}),
             ...(cursor ? { _id: { $gt: new Types.ObjectId(cursor) } } : {}),
         })
@@ -202,9 +219,21 @@ export const getFacets = async (_req: Req, res: Res): Promise<void> => {
         const rows = await User.aggregate<{ _id: { category: string; citySlug: string }; city: string; count: number }>(
             [
                 { $match: { 'publicListing.listed': true, 'businessProfile.category': { $type: 'string' } } },
+                // Cada perfil cuenta en su profesión principal y en las adicionales
+                {
+                    $set: {
+                        listedIn: {
+                            $setUnion: [
+                                ['$businessProfile.category'],
+                                { $ifNull: ['$businessProfile.extraCategories', []] },
+                            ],
+                        },
+                    },
+                },
+                { $unwind: '$listedIn' },
                 {
                     $group: {
-                        _id: { category: '$businessProfile.category', citySlug: '$businessProfile.citySlug' },
+                        _id: { category: '$listedIn', citySlug: '$businessProfile.citySlug' },
                         city: { $first: '$businessProfile.city' },
                         count: { $sum: 1 },
                     },

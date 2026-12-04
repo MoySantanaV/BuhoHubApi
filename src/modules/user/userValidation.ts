@@ -1,4 +1,5 @@
 import {
+    MAX_EXTRA_CATEGORIES,
     OTHER_CATEGORY_ID,
     findCategory,
     matchCategory,
@@ -6,6 +7,7 @@ import {
 } from '../../shared/constants/professionCategories.js';
 import { normalizePhone } from '../../shared/utils/identity.js';
 import { citySlug } from '../../shared/utils/slug.js';
+import { SOCIAL_LABEL, SOCIAL_NETWORKS, isSocialUrl, parseSocialUrl } from '../../shared/utils/socialLinks.js';
 import { capitalizeFirst } from '../../shared/utils/text.js';
 import type { IBusinessProfile } from './userAuthModel.js';
 
@@ -29,6 +31,10 @@ const SERVICE_MODES: ServiceMode[] = ['local', 'domicilio', 'ambos'];
 
 type Rule = { field: keyof IBusinessProfile; label: string; max: number };
 
+// La descripción es lo que ve el cliente en la página pública: ni una línea suelta ni una novela
+export const ABOUT_MIN = 100;
+export const ABOUT_MAX = 1000;
+
 // Obligatorios sin importar cómo atienda
 const ALWAYS_REQUIRED: Rule[] = [
     { field: 'name', label: 'Tu nombre', max: 100 },
@@ -36,7 +42,7 @@ const ALWAYS_REQUIRED: Rule[] = [
     { field: 'phone', label: 'El teléfono', max: 20 },
     { field: 'city', label: 'La ciudad', max: 100 },
     { field: 'state', label: 'El estado', max: 100 },
-    { field: 'about', label: 'La descripción del negocio', max: 1000 },
+    { field: 'about', label: 'La descripción del negocio', max: ABOUT_MAX },
 ];
 
 // Solo si tiene local (local o ambos)
@@ -99,6 +105,9 @@ export const parseBusinessProfile = (body: unknown, accountEmail: string, existi
         const raw = text(input[field]);
         if (!raw) errors.push({ field, message: `${label} es obligatorio` });
         else if (raw.length > max) errors.push({ field, message: `${label} es demasiado largo` });
+        // El mínimo aplica a lo que se escribe ahora: una descripción corta que ya estaba guardada no bloquea otros cambios
+        else if (field === 'about' && raw.length < ABOUT_MIN && raw !== (existing?.about ?? '').trim())
+            errors.push({ field, message: `La descripción debe tener al menos ${ABOUT_MIN} caracteres` });
         // Ciudad y estado se publican: se guardan con la primera letra en mayúscula
         else set[field] = field === 'city' || field === 'state' ? capitalizeFirst(raw) : raw;
     }
@@ -155,6 +164,27 @@ export const parseBusinessProfile = (body: unknown, accountEmail: string, existi
     if (!category && !value.profession) {
         errors.push({ field: 'category', message: 'Elige tu categoría' });
     }
+    // Profesiones adicionales: solo de la lista, sin repetir ni incluir la principal. Si el cuerpo no las trae
+    // (versión vieja de la app) se conservan; una lista vacía las quita.
+    let extraCategories = existing?.extraCategories ?? [];
+    if (input.extraCategories !== undefined) {
+        const requested = input.extraCategories;
+        const ids = Array.isArray(requested) ? [...new Set(requested.map(text))] : null;
+        if (
+            !ids ||
+            ids.some((id) => !id || id === OTHER_CATEGORY_ID || !findCategory(id)) ||
+            ids.length > MAX_EXTRA_CATEGORIES
+        ) {
+            errors.push({
+                field: 'extraCategories',
+                message: `Elige hasta ${MAX_EXTRA_CATEGORIES} profesiones más, de la lista`,
+            });
+        } else {
+            extraCategories = ids;
+        }
+    }
+    // Si la principal pasa a ser una de las adicionales, deja de contar como adicional
+    value.extraCategories = extraCategories.filter((id) => id !== category);
     if (category) value.category = category;
     if (customCategory) {
         value.customCategory = customCategory;
@@ -171,10 +201,31 @@ export const parseBusinessProfile = (body: unknown, accountEmail: string, existi
     }
 
     const website = text(input.website);
-    if (website && (website.length > 200 || !isHttpUrl(website))) {
+    if (website && isSocialUrl(website)) {
+        errors.push({
+            field: 'website',
+            message: 'Aquí va tu sitio web propio. Para Facebook, Instagram o LinkedIn usa los campos de abajo',
+        });
+    } else if (website && (website.length > 200 || !isHttpUrl(website))) {
         errors.push({ field: 'website', message: 'Escribe un sitio web válido (https://…)' });
     } else {
         value.website = website;
+    }
+
+    // Redes: opcionales y cada una tiene que ser de su red. Si el cuerpo no la trae (versión vieja de la app) se conserva.
+    for (const network of SOCIAL_NETWORKS) {
+        const raw = input[network] !== undefined ? text(input[network]) : (existing?.[network] ?? '');
+        if (!raw) {
+            value[network] = '';
+            continue;
+        }
+        const link = parseSocialUrl(network, raw);
+        if (link) value[network] = link;
+        else
+            errors.push({
+                field: network,
+                message: `Escribe el enlace de tu perfil de ${SOCIAL_LABEL[network]} (${SOCIAL_LABEL[network].toLowerCase()}.com/…)`,
+            });
     }
     value.wantsWebsite = !website && input.wantsWebsite === true;
 

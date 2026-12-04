@@ -105,6 +105,7 @@ export const FREE_PLAN: PlanConfig = {
         'Hasta 3 servicios o productos',
         'Punto de venta e historial de ventas',
         'Panel de inicio con tus citas e ingresos',
+        'Aparecer en el directorio público (incluido por tiempo limitado)',
     ],
 };
 

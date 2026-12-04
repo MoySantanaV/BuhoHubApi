@@ -21,7 +21,7 @@ const PROFILE = {
     city: 'Guadalajara',
     state: 'Jalisco',
     postalCode: '44100',
-    about: 'Consultorio dental con atención personalizada.',
+    about: 'Consultorio dental con atención personalizada para toda la familia, tratamientos modernos y un trato cercano en cada visita.',
     placeId: 'ChIJabcdefghij',
     latitude: 20.67,
     longitude: -103.35,
@@ -271,7 +271,11 @@ describe('directorio público', () => {
                 'citySlug',
                 'customCategory',
                 'experience',
+                'extraCategories',
+                'facebook',
                 'indexable',
+                'instagram',
+                'linkedin',
                 'name',
                 'phone',
                 'photoUrl',
@@ -361,16 +365,107 @@ describe('directorio público', () => {
         });
     });
 
+    describe('varias profesiones', () => {
+        it('guarda hasta 2 adicionales, las muestra y el perfil sale en la lista de cada una', async () => {
+            const account = await readyAccount('doble-rol@empresa.mx', {
+                businessName: 'Doble Rol',
+                category: 'homeopatia',
+                extraCategories: ['psicologia', 'medicina-alternativa'],
+            });
+            await call('PUT', '/v1/users/directory', { token: account.token, body: { listed: true, consent: true } });
+            const slug = (await call('GET', '/v1/users/directory', { token: account.token })).body.slug;
+
+            const profile = await call('GET', `/v1/public/professionals/${slug}`);
+            assert.equal(profile.body.category.id, 'homeopatia');
+            assert.deepEqual(
+                profile.body.extraCategories.map((c: Json) => c.id),
+                ['psicologia', 'medicina-alternativa']
+            );
+
+            for (const category of ['homeopatia', 'psicologia', 'medicina-alternativa']) {
+                const list = await call('GET', `/v1/public/professionals?category=${category}`);
+                assert.ok(
+                    list.body.items.some((item: Json) => item.slug === slug),
+                    `falta en la lista de ${category}`
+                );
+            }
+            // Lo que no eligió no lo incluye
+            const other = await call('GET', '/v1/public/professionals?category=barberia');
+            assert.ok(!other.body.items.some((item: Json) => item.slug === slug));
+        });
+
+        it('las facetas cuentan al perfil en su principal y en las adicionales', async () => {
+            const { body } = await call('GET', '/v1/public/directory/facets');
+            for (const id of ['homeopatia', 'psicologia', 'medicina-alternativa']) {
+                assert.ok(
+                    body.categories.some((c: Json) => c.id === id && c.count >= 1),
+                    `falta ${id}`
+                );
+                assert.ok(body.cities.some((c: Json) => c.category === id && c.citySlug === 'guadalajara'));
+            }
+        });
+
+        it('rechaza más de 2, repetidas, "otro" y categorías que no existen', async () => {
+            const account = await signUp('doble-rol-malo@empresa.mx');
+            for (const extraCategories of [
+                ['psicologia', 'nutricion', 'podologia'],
+                ['otro'],
+                ['inventada'],
+                'psicologia',
+                [{ $ne: 'x' }],
+            ]) {
+                const res = await call('PUT', '/v1/users/business-profile', {
+                    token: account.token,
+                    body: { ...PROFILE, phone: String(5500000000 + ++seq), extraCategories },
+                });
+                assert.equal(res.status, 400, JSON.stringify(extraCategories));
+                assert.equal(res.body.errors[0].field, 'extraCategories');
+            }
+        });
+
+        it('una versión vieja de la app (sin el campo) no las borra; una lista vacía las quita', async () => {
+            const account = await readyAccount('doble-rol-viejo@empresa.mx', {
+                businessName: 'Doble Rol Viejo',
+                extraCategories: ['psicologia'],
+            });
+            const phone = String(5500000000 + ++seq);
+            await call('PUT', '/v1/users/business-profile', { token: account.token, body: { ...PROFILE, phone } });
+            let user = await m.User.findById(account.id).lean();
+            assert.deepEqual(user.businessProfile.extraCategories, ['psicologia']);
+
+            await call('PUT', '/v1/users/business-profile', {
+                token: account.token,
+                body: { ...PROFILE, phone, extraCategories: [] },
+            });
+            user = await m.User.findById(account.id).lean();
+            assert.deepEqual(user.businessProfile.extraCategories, []);
+        });
+
+        it('si la principal pasa a ser una adicional, deja de contar como adicional', async () => {
+            const account = await readyAccount('doble-rol-cambio@empresa.mx', {
+                businessName: 'Doble Rol Cambio',
+                category: 'odontologia',
+                extraCategories: ['psicologia'],
+            });
+            await call('PUT', '/v1/users/business-profile', {
+                token: account.token,
+                body: { ...PROFILE, phone: String(5500000000 + ++seq), category: 'psicologia' },
+            });
+            const user = await m.User.findById(account.id).lean();
+            assert.equal(user.businessProfile.category, 'psicologia');
+            assert.deepEqual(user.businessProfile.extraCategories, []);
+        });
+    });
+
     describe('sitemap', () => {
         it('lista perfiles con descripción suficiente, solo con lo necesario para armar la URL', async () => {
             const about =
                 'Consultorio dental con más de diez años de experiencia, atención personalizada y tratamientos para toda la familia.';
             const long = await readyAccount('sitemap-largo@empresa.mx', { businessName: 'Sitemap Largo', about });
             await call('PUT', '/v1/users/directory', { token: long.token, body: { listed: true, consent: true } });
-            const short = await readyAccount('sitemap-corto@empresa.mx', {
-                businessName: 'Sitemap Corto',
-                about: 'Corto.',
-            });
+            const short = await readyAccount('sitemap-corto@empresa.mx', { businessName: 'Sitemap Corto' });
+            // Una descripción corta solo puede venir de antes del mínimo: se deja guardada tal cual
+            await m.User.updateOne({ _id: short.id }, { $set: { 'businessProfile.about': 'Corto.' } });
             await call('PUT', '/v1/users/directory', { token: short.token, body: { listed: true, consent: true } });
 
             const res = await call('GET', '/v1/public/directory/sitemap?page=0');
@@ -424,7 +519,7 @@ describe('directorio público', () => {
                     ...PROFILE,
                     businessName: 'Conserva Listado',
                     phone: '5599990002',
-                    about: 'Texto nuevo del negocio.',
+                    about: 'Texto nuevo del negocio con suficiente detalle para que los clientes sepan qué servicios ofrece, cómo trabaja y por qué elegirlo.',
                 },
             });
             const state = await call('GET', '/v1/users/directory', { token: account.token });
