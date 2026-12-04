@@ -28,6 +28,8 @@ export interface IBusinessProfile {
     // Directorio: categoría de la lista central ('otro' + customCategory si no estaba), modo de atención
     // (local/domicilio/ambos), zona de cobertura y la ciudad en forma de URL
     category?: string;
+    // Hasta 2 profesiones más (ids de la lista central, nunca 'otro'): aparece también en sus listas del directorio
+    extraCategories?: string[];
     customCategory?: string;
     customCategoryNormalized?: string;
     serviceMode?: 'local' | 'domicilio' | 'ambos';
@@ -140,6 +142,7 @@ const UserSchema = new Schema<IUser>(
             longitude: Number,
             phoneNormalized: String,
             category: String,
+            extraCategories: { type: [String], default: undefined },
             customCategory: String,
             customCategoryNormalized: String,
             serviceMode: { type: String, enum: ['local', 'domicilio', 'ambos'] },
@@ -188,6 +191,7 @@ UserSchema.index(
 );
 // Consulta del directorio: perfiles publicados por categoría y ciudad
 UserSchema.index({ 'publicListing.listed': 1, 'businessProfile.category': 1, 'businessProfile.citySlug': 1 });
+UserSchema.index({ 'publicListing.listed': 1, 'businessProfile.extraCategories': 1, 'businessProfile.citySlug': 1 });
 
 // Mantiene las formas canónicas sincronizadas con el correo
 UserSchema.pre('validate', function (next) {

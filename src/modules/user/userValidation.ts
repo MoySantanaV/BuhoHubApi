@@ -1,4 +1,5 @@
 import {
+    MAX_EXTRA_CATEGORIES,
     OTHER_CATEGORY_ID,
     findCategory,
     matchCategory,
@@ -162,6 +163,27 @@ export const parseBusinessProfile = (body: unknown, accountEmail: string, existi
     if (!category && !value.profession) {
         errors.push({ field: 'category', message: 'Elige tu categoría' });
     }
+    // Profesiones adicionales: solo de la lista, sin repetir ni incluir la principal. Si el cuerpo no las trae
+    // (versión vieja de la app) se conservan; una lista vacía las quita.
+    let extraCategories = existing?.extraCategories ?? [];
+    if (input.extraCategories !== undefined) {
+        const requested = input.extraCategories;
+        const ids = Array.isArray(requested) ? [...new Set(requested.map(text))] : null;
+        if (
+            !ids ||
+            ids.some((id) => !id || id === OTHER_CATEGORY_ID || !findCategory(id)) ||
+            ids.length > MAX_EXTRA_CATEGORIES
+        ) {
+            errors.push({
+                field: 'extraCategories',
+                message: `Elige hasta ${MAX_EXTRA_CATEGORIES} profesiones más, de la lista`,
+            });
+        } else {
+            extraCategories = ids;
+        }
+    }
+    // Si la principal pasa a ser una de las adicionales, deja de contar como adicional
+    value.extraCategories = extraCategories.filter((id) => id !== category);
     if (category) value.category = category;
     if (customCategory) {
         value.customCategory = customCategory;

@@ -15,6 +15,9 @@ export interface ProfessionCategory {
 
 export const OTHER_CATEGORY_ID = 'otro';
 
+// Además de su profesión principal, una persona puede sumar hasta 2 más (homeópata y psicóloga, por ejemplo)
+export const MAX_EXTRA_CATEGORIES = 2;
+
 type Row = [id: string, label: string, aliases: string[], schemaType?: string];
 
 const GROUPS: { group: string; schemaType: string; rows: Row[] }[] = [
@@ -70,11 +73,7 @@ const GROUPS: { group: string; schemaType: string; rows: Row[] }[] = [
             ['podologia', 'Podología', ['podologo', 'podologa', 'pedicurista clinico']],
             ['enfermeria', 'Enfermería a domicilio', ['enfermero', 'enfermera', 'cuidador']],
             ['laboratorio', 'Laboratorio clínico', ['laboratorio', 'analisis clinicos', 'toma de muestras']],
-            [
-                'medicina-alternativa',
-                'Acupuntura y medicina alternativa',
-                ['acupunturista', 'naturista', 'acupuntura'],
-            ],
+            ['medicina-alternativa', 'Acupuntura y medicina alternativa', ['acupunturista', 'naturista', 'acupuntura']],
             ['homeopatia', 'Homeopatía', ['homeopata', 'medico homeopata', 'medicina homeopatica'], 'MedicalBusiness'],
         ],
     },

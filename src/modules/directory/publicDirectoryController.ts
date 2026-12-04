@@ -42,6 +42,11 @@ const toSummary = (user: PublicUser) => {
         businessName: profile.businessName ?? '',
         name: profile.name ?? '',
         category: category ? { id: category.id, label: category.label } : null,
+        // Profesiones adicionales que sí existen en la lista (un id viejo o inventado no sale)
+        extraCategories: (profile.extraCategories ?? []).flatMap((id) => {
+            const extra = findCategory(id);
+            return extra && extra.id !== category?.id ? [{ id: extra.id, label: extra.label }] : [];
+        }),
         customCategory: profile.category === 'otro' ? (profile.customCategory ?? '') : '',
         specialty: profile.profession ?? '',
         city: profile.city ?? '',
@@ -172,7 +177,10 @@ export const listProfessionals = async (req: Req, res: Res): Promise<void> => {
         const users = await User.find({
             'publicListing.listed': true,
             ...textFilter,
-            ...(category ? { 'businessProfile.category': category } : {}),
+            // Sale en la lista de su profesión principal y en las de las adicionales
+            ...(category
+                ? { $or: [{ 'businessProfile.category': category }, { 'businessProfile.extraCategories': category }] }
+                : {}),
             ...(city ? { 'businessProfile.citySlug': city } : {}),
             ...(cursor ? { _id: { $gt: new Types.ObjectId(cursor) } } : {}),
         })
@@ -203,9 +211,21 @@ export const getFacets = async (_req: Req, res: Res): Promise<void> => {
         const rows = await User.aggregate<{ _id: { category: string; citySlug: string }; city: string; count: number }>(
             [
                 { $match: { 'publicListing.listed': true, 'businessProfile.category': { $type: 'string' } } },
+                // Cada perfil cuenta en su profesión principal y en las adicionales
+                {
+                    $set: {
+                        listedIn: {
+                            $setUnion: [
+                                ['$businessProfile.category'],
+                                { $ifNull: ['$businessProfile.extraCategories', []] },
+                            ],
+                        },
+                    },
+                },
+                { $unwind: '$listedIn' },
                 {
                     $group: {
-                        _id: { category: '$businessProfile.category', citySlug: '$businessProfile.citySlug' },
+                        _id: { category: '$listedIn', citySlug: '$businessProfile.citySlug' },
                         city: { $first: '$businessProfile.city' },
                         count: { $sum: 1 },
                     },

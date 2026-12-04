@@ -271,6 +271,7 @@ describe('directorio público', () => {
                 'citySlug',
                 'customCategory',
                 'experience',
+                'extraCategories',
                 'indexable',
                 'name',
                 'phone',
@@ -358,6 +359,98 @@ describe('directorio público', () => {
             const odonto = body.categories.find((c: Json) => c.id === 'odontologia');
             assert.ok(odonto && odonto.count >= 3);
             assert.ok(body.cities.some((c: Json) => c.category === 'plomeria' && c.citySlug === 'guadalajara'));
+        });
+    });
+
+    describe('varias profesiones', () => {
+        it('guarda hasta 2 adicionales, las muestra y el perfil sale en la lista de cada una', async () => {
+            const account = await readyAccount('doble-rol@empresa.mx', {
+                businessName: 'Doble Rol',
+                category: 'homeopatia',
+                extraCategories: ['psicologia', 'medicina-alternativa'],
+            });
+            await call('PUT', '/v1/users/directory', { token: account.token, body: { listed: true, consent: true } });
+            const slug = (await call('GET', '/v1/users/directory', { token: account.token })).body.slug;
+
+            const profile = await call('GET', `/v1/public/professionals/${slug}`);
+            assert.equal(profile.body.category.id, 'homeopatia');
+            assert.deepEqual(
+                profile.body.extraCategories.map((c: Json) => c.id),
+                ['psicologia', 'medicina-alternativa']
+            );
+
+            for (const category of ['homeopatia', 'psicologia', 'medicina-alternativa']) {
+                const list = await call('GET', `/v1/public/professionals?category=${category}`);
+                assert.ok(
+                    list.body.items.some((item: Json) => item.slug === slug),
+                    `falta en la lista de ${category}`
+                );
+            }
+            // Lo que no eligió no lo incluye
+            const other = await call('GET', '/v1/public/professionals?category=barberia');
+            assert.ok(!other.body.items.some((item: Json) => item.slug === slug));
+        });
+
+        it('las facetas cuentan al perfil en su principal y en las adicionales', async () => {
+            const { body } = await call('GET', '/v1/public/directory/facets');
+            for (const id of ['homeopatia', 'psicologia', 'medicina-alternativa']) {
+                assert.ok(
+                    body.categories.some((c: Json) => c.id === id && c.count >= 1),
+                    `falta ${id}`
+                );
+                assert.ok(body.cities.some((c: Json) => c.category === id && c.citySlug === 'guadalajara'));
+            }
+        });
+
+        it('rechaza más de 2, repetidas, "otro" y categorías que no existen', async () => {
+            const account = await signUp('doble-rol-malo@empresa.mx');
+            for (const extraCategories of [
+                ['psicologia', 'nutricion', 'podologia'],
+                ['otro'],
+                ['inventada'],
+                'psicologia',
+                [{ $ne: 'x' }],
+            ]) {
+                const res = await call('PUT', '/v1/users/business-profile', {
+                    token: account.token,
+                    body: { ...PROFILE, phone: String(5500000000 + ++seq), extraCategories },
+                });
+                assert.equal(res.status, 400, JSON.stringify(extraCategories));
+                assert.equal(res.body.errors[0].field, 'extraCategories');
+            }
+        });
+
+        it('una versión vieja de la app (sin el campo) no las borra; una lista vacía las quita', async () => {
+            const account = await readyAccount('doble-rol-viejo@empresa.mx', {
+                businessName: 'Doble Rol Viejo',
+                extraCategories: ['psicologia'],
+            });
+            const phone = String(5500000000 + ++seq);
+            await call('PUT', '/v1/users/business-profile', { token: account.token, body: { ...PROFILE, phone } });
+            let user = await m.User.findById(account.id).lean();
+            assert.deepEqual(user.businessProfile.extraCategories, ['psicologia']);
+
+            await call('PUT', '/v1/users/business-profile', {
+                token: account.token,
+                body: { ...PROFILE, phone, extraCategories: [] },
+            });
+            user = await m.User.findById(account.id).lean();
+            assert.deepEqual(user.businessProfile.extraCategories, []);
+        });
+
+        it('si la principal pasa a ser una adicional, deja de contar como adicional', async () => {
+            const account = await readyAccount('doble-rol-cambio@empresa.mx', {
+                businessName: 'Doble Rol Cambio',
+                category: 'odontologia',
+                extraCategories: ['psicologia'],
+            });
+            await call('PUT', '/v1/users/business-profile', {
+                token: account.token,
+                body: { ...PROFILE, phone: String(5500000000 + ++seq), category: 'psicologia' },
+            });
+            const user = await m.User.findById(account.id).lean();
+            assert.equal(user.businessProfile.category, 'psicologia');
+            assert.deepEqual(user.businessProfile.extraCategories, []);
         });
     });
 
