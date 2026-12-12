@@ -1,4 +1,4 @@
-import { appointmentInstant, toDateKey } from './timezone.js';
+import { appointmentInstant, BUSINESS_TZ, toDateKey } from './timezone.js';
 import type { NotificationType } from './notificationValidation.js';
 
 export interface AppointmentLike {
@@ -43,10 +43,12 @@ const appointmentData = (appointment: AppointmentLike, type: NotificationType) =
 export const selectDueReminders = (
     appointments: AppointmentLike[],
     now: Date,
-    leadMinutes: number = REMINDER_LEAD_MINUTES
+    leadMinutes: number = REMINDER_LEAD_MINUTES,
+    zoneOf: (userId: string) => string = () => BUSINESS_TZ
 ): { appointment: AppointmentLike; minutesLeft: number }[] =>
     appointments.flatMap((appointment) => {
-        const diffMs = appointmentInstant(appointment.date, appointment.time).getTime() - now.getTime();
+        const instant = appointmentInstant(appointment.date, appointment.time, zoneOf(appointment.userId));
+        const diffMs = instant.getTime() - now.getTime();
         if (diffMs <= 0 || diffMs > leadMinutes * 60_000) return [];
         return [{ appointment, minutesLeft: Math.ceil(diffMs / 60_000) }];
     });

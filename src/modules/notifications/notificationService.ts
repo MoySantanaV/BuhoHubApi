@@ -13,7 +13,7 @@ import {
 } from './notificationContent.js';
 import { sendPush, type PushMessage } from './expoPushClient.js';
 import PushDevice from './pushDeviceModel.js';
-import { businessDay, toDateKey, wallClockIn } from './timezone.js';
+import { BUSINESS_TZ, BUSINESS_ZONES, businessDay, timeZoneForState, toDateKey, wallClockIn } from './timezone.js';
 import type { NotificationType } from './notificationValidation.js';
 
 interface Preferences {
@@ -82,6 +82,16 @@ const tokensByUser = async (userIds: string[], type: NotificationType): Promise<
     return map;
 };
 
+/** Zona horaria de cada negocio según su estado (sin estado: centro de México). */
+const zonesByUser = async (userIds: string[]): Promise<Map<string, string>> => {
+    if (userIds.length === 0) return new Map();
+
+    const users = await User.find({ _id: { $in: userIds } })
+        .select('businessProfile.state')
+        .lean();
+    return new Map(users.map((user) => [user._id.toString(), timeZoneForState(user.businessProfile?.state)]));
+};
+
 /** Reserva un aviso: false si ya se mandó (índice único). Hace idempotente al temporizador. */
 const claim = async (userId: string, key: string, kind: string): Promise<boolean> => {
     try {
@@ -103,11 +113,20 @@ export interface ScheduledRunResult {
  * el resumen del día siguiente. Si el envío falla se liberan las reservas para reintentar.
  */
 export const runScheduledNotifications = async (now: Date = new Date()): Promise<ScheduledRunResult> => {
-    const today = businessDay(now);
-    const tomorrow = businessDay(now, 1);
+    // Los días calendario que son "hoy" o "mañana" en alguna zona del país
+    const days = [
+        ...new Map(
+            BUSINESS_ZONES.flatMap((zone) => [businessDay(now, 0, zone), businessDay(now, 1, zone)]).map((d) => [
+                d.getTime(),
+                d,
+            ])
+        ).values(),
+    ];
 
-    const docs = await Appointment.find({ date: { $in: [today, tomorrow] } }).lean();
+    const docs = await Appointment.find({ date: { $in: days } }).lean();
     const appointments = docs.map(toAppointmentLike);
+    const zones = await zonesByUser([...new Set(appointments.map((a) => a.userId))]);
+    const zoneOf = (userId: string): string => zones.get(userId) ?? BUSINESS_TZ;
 
     const messages: PushMessage[] = [];
     const claimed: { userId: string; key: string }[] = [];
@@ -115,7 +134,7 @@ export const runScheduledNotifications = async (now: Date = new Date()): Promise
     let summaries = 0;
 
     // Recordatorios de citas dentro de los próximos 30 minutos
-    const due = selectDueReminders(appointments, now);
+    const due = selectDueReminders(appointments, now, undefined, zoneOf);
     const reminderTokens = await tokensByUser(
         [...new Set(due.map((d) => d.appointment.userId))],
         'upcomingAppointment'
@@ -133,22 +152,24 @@ export const runScheduledNotifications = async (now: Date = new Date()): Promise
         reminders++;
     }
 
-    // Resumen del día siguiente, entre las 8:00 y las 8:09 PM
-    const wall = wallClockIn(now);
-    if (wall.hour === SUMMARY_HOUR && wall.minute < 10) {
-        const tomorrowKey = toDateKey(tomorrow);
-        const byUser = new Map<string, AppointmentLike[]>();
-        for (const appointment of appointments.filter((a) => toDateKey(a.date) === tomorrowKey)) {
-            byUser.set(appointment.userId, [...(byUser.get(appointment.userId) ?? []), appointment]);
-        }
+    // Resumen del día siguiente, entre las 8:00 y las 8:09 PM de la hora de cada negocio
+    const byUser = new Map<string, AppointmentLike[]>();
+    for (const appointment of appointments) {
+        const zone = zoneOf(appointment.userId);
+        const wall = wallClockIn(now, zone);
+        if (wall.hour !== SUMMARY_HOUR || wall.minute >= 10) continue;
+        if (toDateKey(appointment.date) !== toDateKey(businessDay(now, 1, zone))) continue;
+        byUser.set(appointment.userId, [...(byUser.get(appointment.userId) ?? []), appointment]);
+    }
 
+    if (byUser.size > 0) {
         const summaryTokens = await tokensByUser([...byUser.keys()], 'dailySummary');
         for (const [userId, userAppointments] of byUser) {
             const tokens = summaryTokens.get(userId);
             const content = buildDailySummary(userAppointments);
             if (!tokens?.length || !content) continue;
 
-            const key = `summary:${tomorrowKey}`;
+            const key = `summary:${toDateKey(userAppointments[0].date)}`;
             if (!(await claim(userId, key, 'dailySummary'))) continue;
 
             claimed.push({ userId, key });
