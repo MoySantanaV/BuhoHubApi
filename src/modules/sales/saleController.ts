@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { Req, Res } from '../../shared/types/express.js';
 import { calculateSale } from '../../shared/utils/salesCalculations.js';
+import { timeZoneOfUser } from '../notifications/timezone.js';
 import { businessPeriodKeys, saleBusinessDate, saleDateFilter, type SalePeriod } from './saleDates.js';
 import Sale from './saleModel.js';
 import { businessScope } from '../../shared/utils/tenant.js';
@@ -14,14 +15,15 @@ import { getTaxConfig } from '../appConfig/appConfigService.js';
 export const getAllSales = async (req: Req, res: Res): Promise<void> => {
     try {
         const { dateFrom, dateTo, period } = req.query;
+        const timeZone = timeZoneOfUser(req.user);
 
         // Build query (los días se interpretan en hora de México)
         const query: any = { ...businessScope(req) };
 
         // Add date filters
         if (period) {
-            const { from, to } = businessPeriodKeys(period as SalePeriod);
-            query.date = saleDateFilter(from, to);
+            const { from, to } = businessPeriodKeys(period as SalePeriod, new Date(), timeZone);
+            query.date = saleDateFilter(from, to, timeZone);
         } else if (dateFrom || dateTo) {
             const dayKey = /^\d{4}-\d{2}-\d{2}$/;
             const from = dateFrom as string | undefined;
@@ -34,7 +36,7 @@ export const getAllSales = async (req: Req, res: Res): Promise<void> => {
                 });
                 return;
             }
-            query.date = saleDateFilter(from, to);
+            query.date = saleDateFilter(from, to, timeZone);
         }
 
         // Execute query with client population
@@ -45,7 +47,7 @@ export const getAllSales = async (req: Req, res: Res): Promise<void> => {
             id: sale._id.toString(),
             clientId: sale.clientId ? (sale.clientId as any)._id.toString() : undefined,
             clientName: sale.clientId ? (sale.clientId as any).name : undefined,
-            ...saleBusinessDate(sale.date),
+            ...saleBusinessDate(sale.date, timeZone),
             products: sale.products.map((product) => ({
                 name: product.name,
                 price: product.price,
@@ -144,7 +146,7 @@ export const createSale = async (req: Req, res: Res): Promise<void> => {
             businessId: req.businessId,
             clientId: clientId || undefined,
             date: now,
-            time: saleBusinessDate(now).time,
+            time: saleBusinessDate(now, timeZoneOfUser(req.user)).time,
             products: calculated.products,
             hasTax,
             subtotal: calculated.subtotal,
@@ -185,7 +187,7 @@ export const createSale = async (req: Req, res: Res): Promise<void> => {
             id: sale._id.toString(),
             clientId: sale.clientId ? (sale.clientId as any)._id.toString() : undefined,
             clientName: sale.clientId ? (sale.clientId as any).name : undefined,
-            ...saleBusinessDate(sale.date),
+            ...saleBusinessDate(sale.date, timeZoneOfUser(req.user)),
             products: sale.products.map((product) => ({
                 name: product.name,
                 price: product.price,
@@ -213,14 +215,15 @@ export const getSalesStats = async (req: Req, res: Res): Promise<void> => {
         const { period = 'today' } = req.query;
 
         const periodName: SalePeriod = period === 'week' || period === 'month' ? period : 'today';
-        const { from, to } = businessPeriodKeys(periodName);
+        const timeZone = timeZoneOfUser(req.user);
+        const { from, to } = businessPeriodKeys(periodName, new Date(), timeZone);
 
         // Aggregate sales
         const result = await Sale.aggregate([
             {
                 $match: {
                     ...businessScope(req),
-                    date: saleDateFilter(from, to),
+                    date: saleDateFilter(from, to, timeZone),
                     canceledAt: { $exists: false },
                 },
             },

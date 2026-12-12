@@ -2,6 +2,7 @@ import { Req, Res } from '../../shared/types/express.js';
 import { businessScope } from '../../shared/utils/tenant.js';
 import Client from '../clients/clientModel.js';
 import Sale from '../sales/saleModel.js';
+import { timeZoneOfUser } from '../notifications/timezone.js';
 import { businessDayStart, saleBusinessDate } from '../sales/saleDates.js';
 import User from '../user/userAuthModel.js';
 import { buildOverview, isValidMonthKey, nextMonthKey, previousMonthKey, type StatSale } from './statsCalculations.js';
@@ -16,7 +17,8 @@ const MAX_GOAL = 1_000_000_000;
 export const getOverview = async (req: Req, res: Res): Promise<void> => {
     try {
         const now = new Date();
-        const { month = saleBusinessDate(now).date.slice(0, 7) } = req.query;
+        const timeZone = timeZoneOfUser(req.user);
+        const { month = saleBusinessDate(now, timeZone).date.slice(0, 7) } = req.query;
 
         if (typeof month !== 'string' || !isValidMonthKey(month)) {
             res.status(400).json({
@@ -27,8 +29,8 @@ export const getOverview = async (req: Req, res: Res): Promise<void> => {
             return;
         }
 
-        const rangeStart = businessDayStart(`${previousMonthKey(month)}-01`);
-        const rangeEnd = businessDayStart(`${nextMonthKey(month)}-01`);
+        const rangeStart = businessDayStart(`${previousMonthKey(month)}-01`, timeZone);
+        const rangeEnd = businessDayStart(`${nextMonthKey(month)}-01`, timeZone);
 
         const [monthSales, clientSales] = await Promise.all([
             Sale.find({
@@ -50,6 +52,7 @@ export const getOverview = async (req: Req, res: Res): Promise<void> => {
             ),
             month,
             now,
+            timeZone,
             goal: req.user.monthlyRevenueGoal ?? null,
         });
 

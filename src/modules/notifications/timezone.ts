@@ -73,3 +73,27 @@ export const businessDay = (now: Date, offsetDays = 0, timeZone: string = BUSINE
 };
 
 export const toDateKey = (date: Date): string => date.toISOString().slice(0, 10);
+
+/** Zonas de México con reloj distinto al del centro; el resto del país (y cualquier estado desconocido) usa el centro. */
+const STATE_ZONES: Record<string, string> = {
+    'quintana roo': 'America/Cancun',
+    sonora: 'America/Hermosillo',
+    'baja california': 'America/Tijuana',
+    'baja california sur': 'America/Mazatlan',
+    sinaloa: 'America/Mazatlan',
+    nayarit: 'America/Mazatlan',
+};
+
+/** Todas las zonas posibles: sirve para saber qué días calendario pueden ser "hoy" o "mañana" en algún negocio. */
+export const BUSINESS_ZONES: string[] = [...new Set([BUSINESS_TZ, ...Object.values(STATE_ZONES)])];
+
+const normalizeState = (value: string): string =>
+    value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+
+/** Zona horaria del negocio según su estado. Sin estado o desconocido: centro de México. */
+export const timeZoneForState = (state?: string | null): string =>
+    (state && STATE_ZONES[normalizeState(state)]) || BUSINESS_TZ;
+
+/** Zona horaria de un usuario según el estado de su perfil de negocio. */
+export const timeZoneOfUser = (user?: { businessProfile?: { state?: string | null } | null } | null): string =>
+    timeZoneForState(user?.businessProfile?.state);

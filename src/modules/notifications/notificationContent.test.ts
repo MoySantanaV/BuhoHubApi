@@ -64,3 +64,24 @@ describe('contenido de los avisos', () => {
         assert.match(buildChange('updated', appt()).body, /Ana López · Corte · .*10:00 AM/);
     });
 });
+
+describe('selectDueReminders con zona por negocio', () => {
+    it('el recordatorio sale según el reloj del negocio, no el de México', () => {
+        const mk = (userId: string) => ({
+            id: userId,
+            userId,
+            date: new Date('2026-12-14T00:00:00Z'),
+            time: '16:00',
+            clientName: 'Ana',
+            service: 'Corte',
+        });
+        // 16:00 Tijuana (UTC-8) = 00:00 UTC del 15; faltan 20 min. 16:00 CDMX ya pasó hace 6 h.
+        const now = new Date('2026-12-14T23:40:00Z');
+        const zoneOf = (id: string) => (id === 'tj' ? 'America/Tijuana' : 'America/Mexico_City');
+        const due = selectDueReminders([mk('tj'), mk('cdmx')], now, 30, zoneOf);
+        assert.deepEqual(
+            due.map((d) => d.appointment.userId),
+            ['tj']
+        );
+    });
+});
