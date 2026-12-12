@@ -345,3 +345,16 @@ describe('isValidMonthKey', () => {
         assert.equal(isValidMonthKey('noviembre'), false);
     });
 });
+
+describe('buildOverview: zona horaria del negocio', () => {
+    it('una venta de las 11 pm en Tijuana el último día del mes cuenta en ese mes', () => {
+        // 2026-12-01 07:30 UTC = 30 de noviembre, 11:30 pm en Tijuana (y 1:30 am de diciembre en CDMX)
+        const late: StatSale = { date: new Date('2026-12-01T07:30:00.000Z'), total: 400 };
+        const now = new Date('2026-12-05T18:00:00.000Z');
+        const base = { monthSales: [late], clientSales: [], now, goal: null };
+
+        assert.equal(buildOverview({ ...base, month: '2026-11', timeZone: 'America/Tijuana' }).summary.revenue, 400);
+        assert.equal(buildOverview({ ...base, month: '2026-11' }).summary.revenue, 0);
+        assert.equal(buildOverview({ ...base, month: '2026-12' }).summary.revenue, 400);
+    });
+});

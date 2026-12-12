@@ -60,3 +60,36 @@ describe('addDaysToKey', () => {
         assert.equal(addDaysToKey('2026-03-01', -1), '2026-02-28');
     });
 });
+
+describe('zona horaria del negocio', () => {
+    // 2026-11-10 07:30 UTC: 1:30 am en CDMX, 11:30 pm del día 9 en Tijuana (UTC-8), 2:30 am en Cancún (UTC-5)
+    const instant = new Date('2026-11-10T07:30:00.000Z');
+
+    it('la misma venta cae en días distintos según la zona del negocio', () => {
+        assert.equal(saleBusinessDate(instant, 'America/Mexico_City').date, '2026-11-10');
+        assert.equal(saleBusinessDate(instant, 'America/Tijuana').date, '2026-11-09');
+        assert.equal(saleBusinessDate(instant, 'America/Tijuana').time, '23:30');
+        assert.equal(saleBusinessDate(instant, 'America/Cancun').time, '02:30');
+    });
+
+    it('el filtro de un día usa los límites del día del negocio', () => {
+        const tijuana = saleDateFilter('2026-11-09', '2026-11-09', 'America/Tijuana');
+        assert.equal(tijuana.$gte?.toISOString(), '2026-11-09T08:00:00.000Z');
+        assert.equal(tijuana.$lt?.toISOString(), '2026-11-10T08:00:00.000Z');
+        assert.ok(instant >= tijuana.$gte! && instant < tijuana.$lt!);
+
+        const cdmx = saleDateFilter('2026-11-09', '2026-11-09');
+        assert.ok(!(instant >= cdmx.$gte! && instant < cdmx.$lt!));
+    });
+
+    it('"hoy" y el mes se calculan con el reloj del negocio', () => {
+        assert.deepEqual(businessPeriodKeys('today', instant, 'America/Tijuana'), {
+            from: '2026-11-09',
+            to: '2026-11-09',
+        });
+        // 1 de diciembre 2:00 am UTC: ya es diciembre en CDMX pero todavía noviembre en Tijuana
+        const monthEdge = new Date('2026-12-01T07:00:00.000Z');
+        assert.equal(businessPeriodKeys('month', monthEdge).from, '2026-12-01');
+        assert.equal(businessPeriodKeys('month', monthEdge, 'America/Tijuana').from, '2026-11-01');
+    });
+});

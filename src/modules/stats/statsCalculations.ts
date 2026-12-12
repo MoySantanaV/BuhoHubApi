@@ -1,3 +1,4 @@
+import { BUSINESS_TZ } from '../notifications/timezone.js';
 import { saleBusinessDate } from '../sales/saleDates.js';
 
 export interface StatSale {
@@ -91,13 +92,17 @@ const median = (values: number[]): number => {
 };
 
 /** Clientes que suelen volver y llevan más tiempo del habitual sin hacerlo. Los de una sola visita nunca califican. */
-export const findReactivationClients = (clientSales: StatSale[], todayKey: string): ReactivationClient[] => {
+export const findReactivationClients = (
+    clientSales: StatSale[],
+    todayKey: string,
+    timeZone: string = BUSINESS_TZ
+): ReactivationClient[] => {
     const byClient = new Map<string, { days: Set<string>; total: number; count: number }>();
 
     for (const sale of clientSales) {
         if (!sale.clientId) continue;
         const entry = byClient.get(sale.clientId) ?? { days: new Set<string>(), total: 0, count: 0 };
-        entry.days.add(saleBusinessDate(sale.date).date);
+        entry.days.add(saleBusinessDate(sale.date, timeZone).date);
         entry.total += sale.total;
         entry.count += 1;
         byClient.set(sale.clientId, entry);
@@ -136,11 +141,20 @@ interface OverviewInput {
     clientSales: StatSale[];
     month: string;
     now: Date;
+    /** Zona del negocio; por defecto centro de México */
+    timeZone?: string;
     goal: number | null;
 }
 
-export const buildOverview = ({ monthSales, clientSales, month, now, goal }: OverviewInput): Overview => {
-    const todayKey = saleBusinessDate(now).date;
+export const buildOverview = ({
+    monthSales,
+    clientSales,
+    month,
+    now,
+    timeZone = BUSINESS_TZ,
+    goal,
+}: OverviewInput): Overview => {
+    const todayKey = saleBusinessDate(now, timeZone).date;
     const todayMonth = todayKey.slice(0, 7);
     const previousMonth = previousMonthKey(month);
     const daysInMonth = monthLength(month);
@@ -155,7 +169,7 @@ export const buildOverview = ({ monthSales, clientSales, month, now, goal }: Ove
         : monthLength(previousMonth);
 
     for (const sale of monthSales) {
-        const day = saleBusinessDate(sale.date).date;
+        const day = saleBusinessDate(sale.date, timeZone).date;
         if (day.startsWith(month)) current.push({ day, sale });
         else if (day.startsWith(previousMonth) && Number(day.slice(8)) <= previousComparableDays) {
             previousRevenue += sale.total;
@@ -225,6 +239,6 @@ export const buildOverview = ({ monthSales, clientSales, month, now, goal }: Ove
         },
         weekdays: weekdays.map((day) => ({ revenue: round2(day.revenue), salesCount: day.salesCount })),
         topItems,
-        reactivation: findReactivationClients(clientSales, todayKey),
+        reactivation: findReactivationClients(clientSales, todayKey, timeZone),
     };
 };
