@@ -122,7 +122,7 @@ export const announce = async (req: Req, res: Res): Promise<void> => {
 
 const digest = (value: string) => crypto.createHash('sha256').update(value).digest();
 
-/** Temporizador externo (GitHub Actions): protegido con CRON_SECRET; sin secreto queda deshabilitado. */
+/** Temporizador externo (cron-job.org, cada 5 min): protegido con CRON_SECRET; sin secreto queda deshabilitado. */
 export const runCron = async (req: Req, res: Res): Promise<void> => {
     const expected = env.notifications.cronSecret;
     if (!expected) {
